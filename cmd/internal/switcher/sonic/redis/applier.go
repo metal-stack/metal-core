@@ -154,12 +154,9 @@ func (a *Applier) refreshOidMaps(ctx context.Context) error {
 	a.log.Debug("set port oid map", "map", oidMap)
 	a.portOidMap = oidMap
 
-	oidMap, err = a.db.Counters.GetRifNameMap(ctx)
-	if err != nil {
-		return fmt.Errorf("could not update rif to oid ma: %w", err)
+	if err := a.refreshRifOidMap(ctx); err != nil {
+		return err
 	}
-	a.log.Debug("set rif oid map", "map", oidMap)
-	a.rifOidMap = oidMap
 
 	bridgePortMap, err := a.db.Asic.GetPortIdBridgePortMap(ctx)
 	if err != nil {
@@ -174,6 +171,16 @@ func (a *Applier) refreshOidMaps(ctx context.Context) error {
 	a.log.Debug("set bridge port oid map", "map", oidMap)
 	a.bridgePortOidMap = oidMap
 
+	return nil
+}
+
+func (a *Applier) refreshRifOidMap(ctx context.Context) error {
+	oidMap, err := a.db.Counters.GetRifNameMap(ctx)
+	if err != nil {
+		return fmt.Errorf("could not update rif to oid map: %w", err)
+	}
+	a.log.Debug("set rif oid map", "map", oidMap)
+	a.rifOidMap = oidMap
 	return nil
 }
 
