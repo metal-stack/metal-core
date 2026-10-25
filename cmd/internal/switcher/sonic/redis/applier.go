@@ -213,6 +213,11 @@ func (a *Applier) configureFirewallPort(ctx context.Context, interfaceName strin
 		return err
 	}
 
+	// Firewall ports belong to the default VRF, including when repurposed from a tenant VRF.
+	if err := a.ensureNotVrfMember(ctx, interfaceName); err != nil {
+		return err
+	}
+
 	// a firewall port should always be up
 	if err := a.ensurePortConfiguration(ctx, interfaceName, "9216", adminStatus); err != nil {
 		return fmt.Errorf("failed to update Port info for interface %s: %w", interfaceName, err)
