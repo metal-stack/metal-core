@@ -147,22 +147,33 @@ func (a *Applier) GetPorts(ctx context.Context) ([]*db.Port, error) {
 func (a *Applier) refreshOidMaps(ctx context.Context) error {
 	a.log.Debug("refresh oid maps")
 
+	if err := a.refreshPortOidMap(ctx); err != nil {
+		return err
+	}
+
+	if err := a.refreshRifOidMap(ctx); err != nil {
+		return err
+	}
+
+	return a.refreshBridgePortOidMap(ctx)
+}
+
+func (a *Applier) refreshPortOidMap(ctx context.Context) error {
 	oidMap, err := a.db.Counters.GetPortNameMap(ctx)
 	if err != nil {
 		return fmt.Errorf("could not update port to oid map: %w", err)
 	}
 	a.log.Debug("set port oid map", "map", oidMap)
 	a.portOidMap = oidMap
+	return nil
+}
 
-	if err := a.refreshRifOidMap(ctx); err != nil {
-		return err
-	}
-
+func (a *Applier) refreshBridgePortOidMap(ctx context.Context) error {
 	bridgePortMap, err := a.db.Asic.GetPortIdBridgePortMap(ctx)
 	if err != nil {
 		return fmt.Errorf("could not update bridge port to oid map: %w", err)
 	}
-	oidMap = make(map[string]db.OID, len(bridgePortMap))
+	oidMap := make(map[string]db.OID, len(bridgePortMap))
 	for port, oid := range a.portOidMap {
 		if bridgePort, ok := bridgePortMap[oid]; ok {
 			oidMap[port] = bridgePort
@@ -170,7 +181,6 @@ func (a *Applier) refreshOidMaps(ctx context.Context) error {
 	}
 	a.log.Debug("set bridge port oid map", "map", oidMap)
 	a.bridgePortOidMap = oidMap
-
 	return nil
 }
 
