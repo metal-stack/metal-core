@@ -16,6 +16,13 @@ import (
 	"github.com/metal-stack/metal-core/cmd/internal/switcher/types"
 )
 
+type NOSType int
+
+const (
+	SONiC NOSType = iota
+	CUMULUS
+)
+
 type NOS interface {
 	SanitizeConfig(cfg *types.Conf)
 	Apply(ctx context.Context, cfg *types.Conf) error
@@ -27,14 +34,26 @@ type NOS interface {
 }
 
 func NewNOS(log *slog.Logger, frrTplFile, interfacesTplFile string, interfaceNamingSchema sonic.InterfaceNamingSchema, quirks quirks.SonicQuirks) (NOS, error) {
-	if _, err := os.Stat(sonic.SonicVersionFile); err == nil {
+	switch IdentifyNOS() {
+	case SONiC:
 		log.Info("create sonic NOS")
 		nos, err := sonic.New(log.With("os", "sonic"), frrTplFile, interfaceNamingSchema, quirks)
 		if err != nil {
 			return nil, fmt.Errorf("failed to initialize SONiC NOS %w", err)
 		}
 		return nos, nil
+	case CUMULUS:
+		log.Info("create cumulus NOS")
+		return cumulus.New(log.With("os", "cumulus"), frrTplFile, interfacesTplFile), nil
+	default:
+		log.Error("Unimplemented NOS detected")
+		return nil, fmt.Errorf("Unimplemented NOS detected")
 	}
-	log.Info("create cumulus NOS")
-	return cumulus.New(log.With("os", "cumulus"), frrTplFile, interfacesTplFile), nil
+}
+
+func IdentifyNOS() NOSType {
+	if _, err := os.Stat(sonic.SonicVersionFile); err == nil {
+		return SONiC
+	}
+	return CUMULUS
 }

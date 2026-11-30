@@ -60,6 +60,19 @@ func Run() {
 	log.Info("metal-core version", "version", v.V)
 	log.Info("configuration", "cfg", cfg)
 
+	var sonicQuirks quirks.SonicQuirks
+
+	if switcher.IdentifyNOS() == switcher.SONiC {
+		quirkProfile, ok := quirks.QuirkProfiles[cfg.QuirkProfile]
+
+		if !ok {
+			log.Error("invalid quirk profile specified", "profile", cfg.QuirkProfile, "valid", slices.Sorted(maps.Keys(quirks.QuirkProfiles)))
+			os.Exit(1)
+		}
+		sonicQuirks = quirkProfile()
+		log.Info("using quirk profile", "profile", cfg.QuirkProfile, "quirks", sonicQuirks)
+	}
+
 	for _, route := range cfg.AdditionalMgmtRoutes {
 		if _, err := netip.ParsePrefix(route); err != nil {
 			log.Error("invalid cidr in additional mgmt routes", "cidr", route, "error", err)
@@ -82,15 +95,6 @@ func Run() {
 			BuildDate: v.BuildDate,
 		},
 	})
-
-	quirkProfile, ok := quirks.QuirkProfiles[cfg.QuirkProfile]
-
-	if !ok {
-		log.Error("invalid quirk profile specified", "profile", cfg.QuirkProfile, "valid", slices.Sorted(maps.Keys(quirks.QuirkProfiles)))
-		os.Exit(1)
-	}
-	sonicQuirks := quirkProfile()
-	log.Info("using quirk profile", "profile", cfg.QuirkProfile, "quirks", sonicQuirks)
 
 	nos, err := switcher.NewNOS(log, cfg.FrrTplFile, cfg.InterfacesTplFile, sonic.InterfaceNamingSchema(cfg.InterfaceNamingSchema), sonicQuirks)
 	if err != nil {
