@@ -49,7 +49,7 @@ var QuirkProfiles = map[string]func() SonicQuirks{
 			LLDPConfiguration:       lldp.Community{},
 		}
 	},
-	"edgecore": func() SonicQuirks {
+	"edgecore2022": func() SonicQuirks {
 		return SonicQuirks{
 			VrfEntries:              vrfentries.Community{},
 			PortState:               portstate.AsicDb{},
@@ -58,6 +58,17 @@ var QuirkProfiles = map[string]func() SonicQuirks{
 			FrrKeepInterfaces:       frrkeepinterfaces.Compat{},
 			FrrDisableVniFilter:     frrvnifilter.Broken{},
 			LLDPConfiguration:       lldp.Community{},
+		}
+	},
+	"edgecore2021": func() SonicQuirks {
+		return SonicQuirks{
+			VrfEntries:              vrfentries.Community{},
+			PortState:               portstate.AsicDb{},
+			FrrUseDplaneFpmSonic:    frrfpm.Pre202411{},
+			FrrDisableNextHopGroups: frrnexthopgroups.Pre202411{},
+			FrrKeepInterfaces:       frrkeepinterfaces.Compat{},
+			FrrDisableVniFilter:     frrvnifilter.Fixed{},
+			LLDPConfiguration:       lldp.CommunityPre2021{},
 		}
 	},
 	"broadcom_enterprise_2022": func() SonicQuirks {

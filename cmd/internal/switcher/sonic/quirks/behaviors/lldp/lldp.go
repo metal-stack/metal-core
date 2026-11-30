@@ -34,9 +34,23 @@ type ConfigDB interface {
 type Community struct{}
 
 func (Community) Configure(ctx context.Context, c ConfigDB, ports []*db.Port) []error {
+	return communityConfigure(ctx, c, ports, "GLOBAL", "hello_time")
+}
+
+// Configure LLDP like Community Upstream did in 2021.
+// The only difference to modern community is that the Global key and the hello_time key have been renamed.
+// Observed in:
+// - Edgecore SONiC (2021 based)
+type CommunityPre2021 struct{}
+
+func (CommunityPre2021) Configure(ctx context.Context, c ConfigDB, ports []*db.Port) []error {
+	return communityConfigure(ctx, c, ports, "Global", "hello_timer")
+}
+
+func communityConfigure(ctx context.Context, c ConfigDB, ports []*db.Port, global_key string, hello_interval_key string) []error {
 	var errs []error
 
-	err := c.MergeEntry(ctx, db.Entry{Key: db.Key{lldpTable, "GLOBAL"}, Val: db.Val{"hello_time": txInterval}})
+	err := c.MergeEntry(ctx, db.Entry{Key: db.Key{lldpTable, global_key}, Val: db.Val{hello_interval_key: txInterval}})
 	if err != nil {
 		errs = append(errs, fmt.Errorf("failed to update LLDP tx_interval: %w", err))
 	}
