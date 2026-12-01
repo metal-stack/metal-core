@@ -44,7 +44,7 @@ var QuirkProfiles = map[string]func() SonicQuirks{
 			PortState:               portstate.AsicDb{},
 			FrrUseDplaneFpmSonic:    frrfpm.Post202411{},
 			FrrDisableNextHopGroups: frrnexthopgroups.Post202411{},
-			FrrKeepInterfaces:       frrkeepinterfaces.Compat{},
+			FrrKeepInterfaces:       frrkeepinterfaces.Modern{},
 			FrrDisableVniFilter:     frrvnifilter.Fixed{},
 			LLDPConfiguration:       lldp.Community{},
 		}
