@@ -3,11 +3,10 @@ package types
 import (
 	"fmt"
 	"net/netip"
+	"strings"
 
 	"github.com/metal-stack/metal-core/cmd/internal/vlan"
 	"go4.org/netipx"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
 )
 
 // FillVLANIDs fills the given configuration object with switch-local VLAN IDs
@@ -77,11 +76,12 @@ func compactCidrs(cidrs []string) ([]string, error) {
 
 // CapitalizeVrfName capitalizes VRF names, which is requirement for SONiC
 func (c *Conf) CapitalizeVrfName() {
-	caser := cases.Title(language.English)
 	capitalizedVRFs := make(map[string]*Vrf)
 	for name, vrf := range c.Ports.Vrfs {
-		s := caser.String(name)
-		capitalizedVRFs[s] = vrf
+		if rest, ok := strings.CutPrefix(name, "vrf"); ok {
+			name = "Vrf" + rest
+		}
+		capitalizedVRFs[name] = vrf
 	}
 
 	c.Ports.Vrfs = capitalizedVRFs
@@ -105,7 +105,10 @@ func (c *Conf) NewWithoutDownPorts() *Conf {
 
 	for name, port := range ports.Unprovisioned {
 		if ports.AdminStatus[port.Port] != PortStatusDown {
-			unprovisioned[name] = &UnprovisionedPort{Port: port.Port}
+			unprovisioned[name] = &UnprovisionedPort{
+				Port:       port.Port,
+				BootPrefix: port.BootPrefix,
+			}
 		}
 	}
 
