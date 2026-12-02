@@ -55,8 +55,8 @@ func communityConfigure(ctx context.Context, c ConfigDB, ports []*db.Port, globa
 		errs = append(errs, fmt.Errorf("failed to update LLDP tx_interval: %w", err))
 	}
 	for _, port := range ports {
-		// The lldpmgrd in upstream sonic is great
-		// docker exec -it lldp cat /usr/bin/lldpmgrd if you want to take a look
+		// The lldpmgrd in upstream sonic allows configuring LLDP per port.
+		// How the config is applied can be found in the code: `docker exec -it lldp cat /usr/bin/lldpmgrd`
 		//
 		// CONFIG_DB Example:
 		//
@@ -66,13 +66,13 @@ func communityConfigure(ctx context.Context, c ConfigDB, ports []*db.Port, globa
 		//	}
 		//
 		// enabled == "true" and mode unset is a KeyError in lldpmgrd
-		// enabled == "true" means mode == "RECEIVE" means rx-only
-		// enabled == "true" means mode != "RECEIVE" means tx-only (???)
-		// LLDP_PORT|EthernetX KEY missing means tx-and-rx LLDP (???)
-		// enabled != "true" means means disabled
-		// enabled unset means "whatever the previous state was; Pray you never have to restart" (???)
+		// enabled == "true" and mode == "RECEIVE" means rx-only
+		// enabled == "true" and mode != "RECEIVE" means tx-only
+		// LLDP_PORT|EthernetX KEY missing means tx-and-rx LLDP
+		// enabled != "true" means disabled
+		// enabled unset means "whatever the previous state was"
 		//
-		// Thankfully we only have to delete the key to make it work for metal-core
+		// Since we need both rx and tx for metal-core, we need to delete the key from the ConfigDB to make it work.
 		_, err := c.DeleteEntry(ctx, db.Key{lldpPortTable, port.Name})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("failed to update LLDP settings for port %s: %w", port.Name, err))
