@@ -192,7 +192,11 @@ func Run() {
 func getStaticVRFs(filePath string) (types.Vrfs, error) {
 	vrfs := types.Vrfs{}
 	if filePath == "" {
+		if _, err := os.Stat("/static_vrfs.yaml"); err == nil {
+			filePath = "/static_vrfs.yaml"
+		} else {
 		return vrfs, nil
+		}
 	}
 
 	fileBytes, err := os.ReadFile(filePath)
