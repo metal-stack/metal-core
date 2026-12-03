@@ -3,6 +3,7 @@ package types
 import (
 	"fmt"
 	"net/netip"
+	"strings"
 
 	"github.com/metal-stack/metal-core/cmd/internal/vlan"
 	"go4.org/netipx"
@@ -80,7 +81,10 @@ func (c *Conf) CapitalizeVrfName() {
 	caser := cases.Title(language.English)
 	capitalizedVRFs := make(map[string]*Vrf)
 	for name, vrf := range c.Ports.Vrfs {
-		s := caser.String(name)
+		s := name
+		if !strings.HasPrefix(name, "Vrf") {
+			s = caser.String(name)
+		}
 		capitalizedVRFs[s] = vrf
 	}
 
