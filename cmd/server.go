@@ -211,11 +211,13 @@ func getStaticVRFs(filePath string) (types.Vrfs, error) {
 	}
 
 	for name, vrf := range vrfs {
+		if vrf.VNI == 0 {
 		vni, err := strconv.Atoi(strings.TrimPrefix(name, "vrf"))
 		if err != nil {
 			return nil, fmt.Errorf("failed to apply static vrfs: %w", err)
 		}
 		vrf.VNI = uint32(vni)
+		}
 	}
 
 	return vrfs, nil
