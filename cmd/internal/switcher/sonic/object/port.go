@@ -3,6 +3,7 @@ package object
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/metal-stack/metal-core/cmd/internal/switcher/sonic/db"
 	"github.com/metal-stack/metal-core/cmd/internal/switcher/sonic/observe"
@@ -115,10 +116,19 @@ func (i RouterInterface) Removed(s *observe.Snapshot) Status {
 // Routes that are withdrawn after the interface left its vrf may never be removed from it,
 // so the interface must stay in its vrf until then.
 func (i RouterInterface) Removable(s *observe.Snapshot, frr FRR) Status {
-	return all(
+	statuses := []Status{
 		check(!frr.UsesPort(i.vrf, i.port), "FRR without %s in vrf %q applied", i.port, i.vrf),
 		noRoutesVia(s, i.vrf, i.port),
-	)
+	}
+	for _, key := range s.Config.Keys(db.Key{"ACL_TABLE"}) {
+		if len(key) == 2 && strings.HasPrefix(key[1], "BOOT_") {
+			val, _ := s.Config.Get(key)
+			if val["ports"] != "" && slices.Contains(strings.Split(val["ports"], ","), i.port) {
+				statuses = append(statuses, check(false, "ACL_TABLE %s still bound to %s", key[1], i.port))
+			}
+		}
+	}
+	return all(statuses...)
 }
 
 func (i RouterInterface) RoutesVrf() string {
@@ -207,4 +217,66 @@ func bridgePort(s *observe.Snapshot, port string) (db.OID, bool) {
 		}
 	}
 	return "", false
+}
+
+// InterfaceAddress configures an IPv4/IPv6 CIDR on a routed port (INTERFACE|<port>|<cidr>).
+type InterfaceAddress struct {
+	entry
+	port, cidr string
+}
+
+func NewInterfaceAddress(port, cidr string) InterfaceAddress {
+	return InterfaceAddress{
+		entry: entry{key: db.Key{"INTERFACE", port, cidr}, fields: db.Val{}},
+		port:  port,
+		cidr:  cidr,
+	}
+}
+
+func (a InterfaceAddress) Requires() []db.Key {
+	return []db.Key{{"INTERFACE", a.port}}
+}
+
+func (a InterfaceAddress) Applied(s *observe.Snapshot) Status {
+	return exists("STATE_DB", s.State, db.Key{"INTERFACE_TABLE", a.port, a.cidr})
+}
+
+func (a InterfaceAddress) Removed(s *observe.Snapshot) Status {
+	return all(
+		absent("STATE_DB", s.State, db.Key{"INTERFACE_TABLE", a.port, a.cidr}),
+		absent("APPL_DB", s.Appl, db.Key{"INTF_TABLE", a.port, a.cidr}),
+	)
+}
+
+// ACLTablePorts manages only the "ports" field of an existing ACL_TABLE entry.
+type ACLTablePorts struct {
+	entry
+}
+
+func NewACLTablePorts(table string, ports []string) ACLTablePorts {
+	sorted := slices.Clone(ports)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	return ACLTablePorts{
+		entry: entry{
+			key:    db.Key{"ACL_TABLE", table},
+			fields: db.Val{"ports": strings.Join(sorted, ",")},
+		},
+	}
+}
+
+func (a ACLTablePorts) Owned() []string {
+	return []string{"ports"}
+}
+
+func (a ACLTablePorts) Writable(s *observe.Snapshot) Status {
+	return exists("CONFIG_DB", s.Config, a.key)
+}
+
+func (a ACLTablePorts) Applied(*observe.Snapshot) Status {
+	return Done
+}
+
+func (a ACLTablePorts) Removed(*observe.Snapshot) Status {
+	return Done
 }

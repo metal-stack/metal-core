@@ -236,14 +236,20 @@ func (c *Core) buildSwitcherConfig(s *apiv2.Switch) (*types.Conf, error) {
 	for name, static := range c.staticVRFs {
 		if _, ok := p.Vrfs[name]; !ok {
 			p.Vrfs[name] = &types.Vrf{
-				VNI:       static.VNI,
-				Neighbors: static.Neighbors,
-				Cidrs:     static.Cidrs,
+				VNI:          static.VNI,
+				Boot:         static.Boot,
+				BootACLTable: static.BootACLTable,
+				Neighbors:    static.Neighbors,
+				Cidrs:        static.Cidrs,
 			}
 			continue
 		}
 
 		vrf := p.Vrfs[name]
+		vrf.Boot = vrf.Boot || static.Boot
+		if static.BootACLTable != "" {
+			vrf.BootACLTable = static.BootACLTable
+		}
 		vrf.Neighbors = append(vrf.Neighbors, static.Neighbors...)
 		vrf.Cidrs = append(vrf.Cidrs, static.Cidrs...)
 	}

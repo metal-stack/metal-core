@@ -3,9 +3,12 @@
 package desired
 
 import (
+	"encoding/binary"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/metal-stack/metal-core/cmd/internal/switcher/sonic/object"
@@ -50,9 +53,37 @@ func Build(cfg *types.Conf, vrfEntries vrfentries.VrfEntries, vtep string) (*Swi
 		b.port(port, mtuFabric, object.NewRouterInterface(port, ""))
 	}
 
-	pxeVlan := object.VlanName(cfg.PXEVlanID)
-	for _, port := range cfg.Ports.Unprovisioned {
-		b.port(port, mtuMachine, object.NewVlanMember(pxeVlan, port))
+	var bootVrfName, bootACLTable string
+	for _, name := range slices.Sorted(maps.Keys(cfg.Ports.Vrfs)) {
+		if cfg.Ports.Vrfs[name].Boot {
+			bootVrfName = name
+			bootACLTable = cfg.Ports.Vrfs[name].BootACLTable
+			break
+		}
+	}
+
+	if bootVrfName != "" {
+		bootPrefix, err := netip.ParsePrefix(cfg.MetalCoreCIDR)
+		if err != nil {
+			return nil, fmt.Errorf("invalid boot prefix %q: %w", cfg.MetalCoreCIDR, err)
+		}
+		bootPrefix = bootPrefix.Masked()
+		for _, port := range cfg.Ports.Unprovisioned {
+			addr, err := bootPortAddress(bootPrefix, port)
+			if err != nil {
+				return nil, err
+			}
+			b.port(port, mtuMachine, object.NewRouterInterface(port, bootVrfName))
+			b.add(object.NewInterfaceAddress(port, addr))
+		}
+		if bootACLTable != "" {
+			b.add(object.NewACLTablePorts(bootACLTable, cfg.Ports.Unprovisioned))
+		}
+	} else {
+		pxeVlan := object.VlanName(cfg.PXEVlanID)
+		for _, port := range cfg.Ports.Unprovisioned {
+			b.port(port, mtuMachine, object.NewVlanMember(pxeVlan, port))
+		}
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Ports.Firewalls)) {
@@ -63,9 +94,11 @@ func Build(cfg *types.Conf, vrfEntries vrfentries.VrfEntries, vtep string) (*Swi
 	for _, name := range slices.Sorted(maps.Keys(cfg.Ports.Vrfs)) {
 		vrf := cfg.Ports.Vrfs[name]
 
-		objects := vrfEntries.Objects(name, vrf, vtep)
-		b.sw.Vrfs[name] = objects
-		b.add(objects...)
+		if !vrf.Boot {
+			objects := vrfEntries.Objects(name, vrf, vtep)
+			b.sw.Vrfs[name] = objects
+			b.add(objects...)
+		}
 
 		for _, port := range vrf.Neighbors {
 			ri := object.NewRouterInterface(port, name)
@@ -105,4 +138,29 @@ func (b *builder) add(objects ...object.Object) {
 		b.keys[key] = true
 		b.sw.Objects = append(b.sw.Objects, o)
 	}
+}
+
+// bootPortAddress computes the /30 leaf address (first host at offset 4*N+1) for Ethernet<N> within prefix.
+func bootPortAddress(prefix netip.Prefix, port string) (string, error) {
+	if !prefix.Addr().Is4() {
+		return "", fmt.Errorf("boot prefix %s must be IPv4", prefix)
+	}
+	nStr, ok := strings.CutPrefix(port, "Ethernet")
+	if !ok {
+		return "", fmt.Errorf("unexpected boot port name %q", port)
+	}
+	n, err := strconv.Atoi(nStr)
+	if err != nil || n < 0 {
+		return "", fmt.Errorf("invalid boot port number in %q", port)
+	}
+	b := prefix.Addr().As4()
+	base := binary.BigEndian.Uint32(b[:])
+	host := base + uint32(4*n+1) //nolint:gosec
+	var out [4]byte
+	binary.BigEndian.PutUint32(out[:], host)
+	leafIP := netip.AddrFrom4(out)
+	if !prefix.Contains(leafIP) || !prefix.Contains(leafIP.Next()) {
+		return "", fmt.Errorf("boot port %s (/30 at %s) exceeds boot prefix %s", port, leafIP, prefix)
+	}
+	return netip.PrefixFrom(leafIP, 30).String(), nil
 }

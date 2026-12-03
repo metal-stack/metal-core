@@ -109,3 +109,35 @@ func TestBuild_PortWithTwoRoles(t *testing.T) {
 	_, err := Build(&c, vrfentries.Community{}, "vtep")
 	require.ErrorContains(t, err, "PORT|Ethernet0")
 }
+
+func TestBuild_BootVrf(t *testing.T) {
+	bootCfg := &types.Conf{
+		MetalCoreCIDR: "10.0.1.1/25",
+		Ports: types.Ports{
+			Underlay:      []string{"Ethernet8"},
+			Unprovisioned: []string{"Ethernet0", "Ethernet4"},
+			Vrfs: types.Vrfs{
+				"VrfBoot": {
+					VNI:          104000,
+					Boot:         true,
+					BootACLTable: "BOOT_IN",
+					Neighbors:    []string{"Ethernet12", "Ethernet16"},
+				},
+			},
+		},
+	}
+
+	sw, err := Build(bootCfg, vrfentries.Community{}, "vtep")
+	require.NoError(t, err)
+
+	got := entries(sw)
+	require.Equal(t, db.Val{"ipv6_use_link_local_only": "enable", "vrf_name": "VrfBoot"}, got["INTERFACE|Ethernet0"])
+	require.Equal(t, db.Val{}, got["INTERFACE|Ethernet0|10.0.1.1/30"])
+	require.Equal(t, db.Val{"ipv6_use_link_local_only": "enable", "vrf_name": "VrfBoot"}, got["INTERFACE|Ethernet4"])
+	require.Equal(t, db.Val{}, got["INTERFACE|Ethernet4|10.0.1.17/30"])
+	require.Equal(t, db.Val{"ipv6_use_link_local_only": "enable", "vrf_name": "VrfBoot"}, got["INTERFACE|Ethernet12"])
+	require.Equal(t, db.Val{"ipv6_use_link_local_only": "enable", "vrf_name": "VrfBoot"}, got["INTERFACE|Ethernet16"])
+	require.Equal(t, db.Val{"ports": "Ethernet0,Ethernet4"}, got["ACL_TABLE|BOOT_IN"])
+	require.NotContains(t, got, "VRF|VrfBoot")
+	require.NotContains(t, got, "VLAN_MEMBER|Vlan4000|Ethernet0")
+}

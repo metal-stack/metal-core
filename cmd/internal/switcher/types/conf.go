@@ -121,12 +121,14 @@ func (c *Conf) NewWithoutDownPorts() *Conf {
 
 	for name, vrf := range ports.Vrfs {
 		newVrf := Vrf{
-			Filter: vrf.Filter,
-			VNI:    vrf.VNI,
-			VLANID: vrf.VLANID,
-			Cidrs:  vrf.Cidrs,
-			Has4:   vrf.Has4,
-			Has6:   vrf.Has6,
+			Filter:       vrf.Filter,
+			VNI:          vrf.VNI,
+			VLANID:       vrf.VLANID,
+			Boot:         vrf.Boot,
+			BootACLTable: vrf.BootACLTable,
+			Cidrs:        vrf.Cidrs,
+			Has4:         vrf.Has4,
+			Has6:         vrf.Has6,
 		}
 
 		var neighbors []string
