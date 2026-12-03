@@ -15,7 +15,7 @@ import (
 var Tables = observe.Tables{
 	Config: []db.Key{
 		{"PORT"}, {"INTERFACE"}, {"VLAN"}, {"VLAN_MEMBER"}, {"VLAN_INTERFACE"}, {"SUPPRESS_VLAN_NEIGH"},
-		{"VRF"}, {"VXLAN_TUNNEL"}, {"VXLAN_TUNNEL_MAP"},
+		{"VRF"}, {"VXLAN_TUNNEL"}, {"VXLAN_TUNNEL_MAP"}, {"ACL_TABLE"},
 	},
 	State: []db.Key{
 		{"VRF_TABLE"}, {"VRF_OBJECT_TABLE"}, {"VLAN_TABLE"}, {"VLAN_MEMBER_TABLE"}, {"INTERFACE_TABLE"},
@@ -116,6 +116,11 @@ func Current(s *observe.Snapshot, ports []string) []Object {
 	for key, val := range entries(s.Config, "INTERFACE") {
 		if slices.Contains(ports, key[1]) {
 			c.add(NewRouterInterface(key[1], val[vrfName]))
+		}
+	}
+	for key := range members(s.Config, "INTERFACE") {
+		if slices.Contains(ports, key[1]) {
+			c.add(NewInterfaceAddress(key[1], key[2]))
 		}
 	}
 	for key, val := range entries(s.State, "INTERFACE_TABLE") {

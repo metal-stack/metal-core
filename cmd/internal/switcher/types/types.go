@@ -37,12 +37,14 @@ type (
 
 	Vrf struct {
 		Filter
-		VNI       uint32
-		VLANID    uint16
-		Neighbors []string
-		Cidrs     []string
-		Has4      bool
-		Has6      bool
+		VNI          uint32   `yaml:"vni"`
+		VLANID       uint16
+		Boot         bool     `yaml:"boot"`
+		BootACLTable string   `yaml:"boot_acl_table"`
+		Neighbors    []string `yaml:"neighbors"`
+		Cidrs        []string `yaml:"cidrs"`
+		Has4         bool
+		Has6         bool
 	}
 
 	Firewall struct {

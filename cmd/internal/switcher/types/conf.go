@@ -3,6 +3,7 @@ package types
 import (
 	"fmt"
 	"net/netip"
+	"strings"
 
 	"github.com/metal-stack/metal-core/cmd/internal/vlan"
 	"go4.org/netipx"
@@ -80,7 +81,10 @@ func (c *Conf) CapitalizeVrfName() {
 	caser := cases.Title(language.English)
 	capitalizedVRFs := make(map[string]*Vrf)
 	for name, vrf := range c.Ports.Vrfs {
-		s := caser.String(name)
+		s := name
+		if !strings.HasPrefix(name, "Vrf") {
+			s = caser.String(name)
+		}
 		capitalizedVRFs[s] = vrf
 	}
 
@@ -117,12 +121,14 @@ func (c *Conf) NewWithoutDownPorts() *Conf {
 
 	for name, vrf := range ports.Vrfs {
 		newVrf := Vrf{
-			Filter: vrf.Filter,
-			VNI:    vrf.VNI,
-			VLANID: vrf.VLANID,
-			Cidrs:  vrf.Cidrs,
-			Has4:   vrf.Has4,
-			Has6:   vrf.Has6,
+			Filter:       vrf.Filter,
+			VNI:          vrf.VNI,
+			VLANID:       vrf.VLANID,
+			Boot:         vrf.Boot,
+			BootACLTable: vrf.BootACLTable,
+			Cidrs:        vrf.Cidrs,
+			Has4:         vrf.Has4,
+			Has6:         vrf.Has6,
 		}
 
 		var neighbors []string

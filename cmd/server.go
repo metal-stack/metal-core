@@ -192,7 +192,11 @@ func Run() {
 func getStaticVRFs(filePath string) (types.Vrfs, error) {
 	vrfs := types.Vrfs{}
 	if filePath == "" {
-		return vrfs, nil
+		if _, err := os.Stat("/static_vrfs.yaml"); err == nil {
+			filePath = "/static_vrfs.yaml"
+		} else {
+			return vrfs, nil
+		}
 	}
 
 	fileBytes, err := os.ReadFile(filePath)
@@ -207,11 +211,13 @@ func getStaticVRFs(filePath string) (types.Vrfs, error) {
 	}
 
 	for name, vrf := range vrfs {
-		vni, err := strconv.Atoi(strings.TrimPrefix(name, "vrf"))
-		if err != nil {
-			return nil, fmt.Errorf("failed to apply static vrfs: %w", err)
+		if vrf.VNI == 0 {
+			vni, err := strconv.Atoi(strings.TrimPrefix(name, "vrf"))
+			if err != nil {
+				return nil, fmt.Errorf("failed to apply static vrfs: %w", err)
+			}
+			vrf.VNI = uint32(vni)
 		}
-		vrf.VNI = uint32(vni)
 	}
 
 	return vrfs, nil
