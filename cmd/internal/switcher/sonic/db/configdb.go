@@ -288,6 +288,10 @@ func (d *ConfigDB) getVTEPName(ctx context.Context) (string, error) {
 	return key[len(key)-1], nil
 }
 
+func (d *ConfigDB) ExistInterfaceConfiguration(ctx context.Context, interfaceName string) (bool, error) {
+	return d.c.Exists(ctx, Key{interfaceTable, interfaceName})
+}
+
 func (d *ConfigDB) DeleteInterfaceConfiguration(ctx context.Context, interfaceName string) error {
 	keys, err := d.c.Keys(ctx, Key{interfaceTable, interfaceName, "*"})
 	if err != nil {
