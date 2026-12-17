@@ -70,13 +70,19 @@ func (c *Core) reconfigureAndNotify(ctx context.Context, host string, timeout ti
 	if s != nil {
 		nics = s.Nics
 	}
+
+	links, err := getLinkStates()
+	if err != nil {
+		c.log.Error("could not get link states", "error", err)
+		c.metrics.CountError("switch-reconfiguration")
+	}
 	for _, n := range nics {
 		if n == nil || n.Name == nil {
 			c.log.Error("could not check if link is up", "nic", n)
 			c.metrics.CountError("switch-reconfiguration")
 			continue
 		}
-		isup, err := isLinkUp(*n.Name)
+		isup, err := links.isUp(*n.Name)
 		if err != nil {
 			c.log.Error("could not check if link is up", "error", err, "nicname", *n.Name)
 			nr.PortStates[*n.Name] = models.V1SwitchNicActualUNKNOWN
@@ -281,10 +287,32 @@ func fillEth0Info(c *types.Conf, gw string) error {
 	return nil
 }
 
-func isLinkUp(nicname string) (bool, error) {
-	nic, err := net.InterfaceByName(nicname)
+// linkStates is a snapshot of all network interfaces, telling by interface name if the link is up.
+type linkStates map[string]bool
+
+// getLinkStates reads the link states of all network interfaces at once.
+//
+// Do not use net.InterfaceByName for querying multiple interfaces, because it dumps all interfaces
+// from the kernel for every single lookup.
+func getLinkStates() (linkStates, error) {
+	ifs, err := net.Interfaces()
 	if err != nil {
-		return false, fmt.Errorf("cannot query interface %q : %w", nicname, err)
+		return nil, fmt.Errorf("cannot query interfaces: %w", err)
 	}
-	return nic.Flags&net.FlagRunning != 0, nil
+
+	links := make(linkStates, len(ifs))
+	for _, nic := range ifs {
+		links[nic.Name] = nic.Flags&net.FlagRunning != 0
+	}
+	return links, nil
+}
+
+// isUp returns whether the link of the given interface is up. An error is returned if the interface
+// is not part of the snapshot.
+func (l linkStates) isUp(nicname string) (bool, error) {
+	up, ok := l[nicname]
+	if !ok {
+		return false, fmt.Errorf("no link state for interface %q", nicname)
+	}
+	return up, nil
 }
