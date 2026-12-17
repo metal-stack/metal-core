@@ -30,69 +30,79 @@ func (c *Core) ConstantlyReconfigureSwitch(ctx context.Context, interval, timeou
 	for {
 		select {
 		case <-ticker.C:
-			withTimeout, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-
-			c.log.Info("trigger reconfiguration")
-			start := time.Now()
-			s, err := c.reconfigureSwitch(withTimeout, host)
-			elapsed := time.Since(start)
-			c.log.Info("reconfiguration took", "elapsed", elapsed)
-
-			req := &infrav2.SwitchServiceHeartbeatRequest{
-				Id:            host,
-				Duration:      durationpb.New(time.Duration(elapsed.Nanoseconds())),
-				PortStates:    map[string]apiv2.SwitchPortStatus{},
-				BgpPortStates: map[string]*apiv2.SwitchBGPPortState{},
-			}
-
-			if err != nil {
-				req.Error = new(err.Error())
-				c.log.Error("reconfiguration failed", "error", err)
-				c.metrics.CountError("switch-reconfiguration")
-			} else {
-				c.log.Info("reconfiguration succeeded")
-			}
-
-			var nics []*apiv2.SwitchNic
-			if s != nil {
-				nics = s.Nics
-			}
-			for _, nic := range nics {
-				if nic == nil {
-					continue
-				}
-
-				if nic.Name == "" {
-					c.log.Error("skipping nic because name is empty", "nic", nic)
-					c.metrics.CountError("switch-reconfiguration")
-					continue
-				}
-				status, err := net.GetLinkStatus(nic.Name)
-				req.PortStates[nic.Name] = status
-				if err != nil {
-					c.log.Error("could not check if link is up", "error", err, "nicname", nic.Name)
-					c.metrics.CountError("switch-reconfiguration")
-				}
-			}
-
-			if c.bgpNeighborStateFile != "" {
-				bgpportstates, err := frr.GetBGPStates(c.bgpNeighborStateFile)
-				if err != nil {
-					c.log.Error("could not get BGP states", "error", err)
-					c.metrics.CountError("switch-reconfiguration")
-				}
-				req.BgpPortStates = bgpportstates
-			}
-
-			_, err = c.client.Infrav2().Switch().Heartbeat(ctx, req)
-			if err != nil {
-				c.log.Error("switch heartbeat failed", "error", err)
-				c.metrics.CountError("reconfiguration-notification")
-			}
+			c.reconfigureAndHeartbeat(ctx, host, timeout)
 		case <-ctx.Done():
 			return
 		}
+	}
+}
+
+func (c *Core) reconfigureAndHeartbeat(ctx context.Context, host string, timeout time.Duration) {
+	withTimeout, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	c.log.Info("trigger reconfiguration")
+	start := time.Now()
+	s, err := c.reconfigureSwitch(withTimeout, host)
+	elapsed := time.Since(start)
+	c.log.Info("reconfiguration took", "elapsed", elapsed)
+
+	req := &infrav2.SwitchServiceHeartbeatRequest{
+		Id:            host,
+		Duration:      durationpb.New(time.Duration(elapsed.Nanoseconds())),
+		PortStates:    map[string]apiv2.SwitchPortStatus{},
+		BgpPortStates: map[string]*apiv2.SwitchBGPPortState{},
+	}
+
+	if err != nil {
+		req.Error = new(err.Error())
+		c.log.Error("reconfiguration failed", "error", err)
+		c.metrics.CountError("switch-reconfiguration")
+	} else {
+		c.log.Info("reconfiguration succeeded")
+	}
+
+	var nics []*apiv2.SwitchNic
+	if s != nil {
+		nics = s.Nics
+	}
+
+	linkStates, err := net.GetLinkStates()
+	if err != nil {
+		c.log.Error("could not get link states", "error", err)
+		c.metrics.CountError("switch-reconfiguration")
+	}
+	for _, nic := range nics {
+		if nic == nil {
+			continue
+		}
+
+		if nic.Name == "" {
+			c.log.Error("skipping nic because name is empty", "nic", nic)
+			c.metrics.CountError("switch-reconfiguration")
+			continue
+		}
+		status, err := linkStates.Get(nic.Name)
+		req.PortStates[nic.Name] = status
+		if err != nil {
+			c.log.Error("could not check if link is up", "error", err, "nicname", nic.Name)
+			c.metrics.CountError("switch-reconfiguration")
+		}
+	}
+
+	if c.bgpNeighborStateFile != "" {
+		bgpportstates, err := frr.GetBGPStates(c.bgpNeighborStateFile)
+		if err != nil {
+			c.log.Error("could not get BGP states", "error", err)
+			c.metrics.CountError("switch-reconfiguration")
+		}
+		req.BgpPortStates = bgpportstates
+	}
+
+	_, err = c.client.Infrav2().Switch().Heartbeat(ctx, req)
+	if err != nil {
+		c.log.Error("switch heartbeat failed", "error", err)
+		c.metrics.CountError("reconfiguration-notification")
 	}
 }
 
