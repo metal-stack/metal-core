@@ -37,10 +37,6 @@ func (c *Core) ConstantlyReconfigureSwitch(ctx context.Context, interval, timeou
 	}
 }
 
-// reconfigureAndNotify runs a single reconfiguration cycle and reports the result to the metal-apiserver.
-//
-// This must stay a separate function: deferring the cancel func inside the loop of the caller would
-// retain the context of every cycle until shutdown.
 func (c *Core) reconfigureAndNotify(ctx context.Context, host string, timeout time.Duration) {
 	withTimeout, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
