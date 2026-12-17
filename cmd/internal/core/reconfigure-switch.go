@@ -70,6 +70,12 @@ func (c *Core) reconfigureAndNotify(ctx context.Context, host string, timeout ti
 	if s != nil {
 		nics = s.Nics
 	}
+
+	linkStates, err := net.GetLinkStates()
+	if err != nil {
+		c.log.Error("could not get link states", "error", err)
+		c.metrics.CountError("switch-reconfiguration")
+	}
 	for _, nic := range nics {
 		if nic == nil {
 			continue
@@ -80,7 +86,7 @@ func (c *Core) reconfigureAndNotify(ctx context.Context, host string, timeout ti
 			c.metrics.CountError("switch-reconfiguration")
 			continue
 		}
-		status, err := net.GetLinkStatus(nic.Name)
+		status, err := linkStates.Get(nic.Name)
 		req.PortStates[nic.Name] = status
 		if err != nil {
 			c.log.Error("could not check if link is up", "error", err, "nicname", nic.Name)
