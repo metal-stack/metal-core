@@ -28,74 +28,82 @@ func (c *Core) ConstantlyReconfigureSwitch(ctx context.Context, interval, timeou
 	for {
 		select {
 		case <-ticker.C:
-			withTimeout, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-
-			c.log.Info("trigger reconfiguration")
-			start := time.Now()
-			s, err := c.reconfigureSwitch(withTimeout, host)
-			elapsed := time.Since(start)
-			c.log.Info("reconfiguration took", "elapsed", elapsed)
-
-			params := sw.NewNotifySwitchParams()
-			params.ID = host
-			ns := elapsed.Nanoseconds()
-			nr := &models.V1SwitchNotifyRequest{
-				SyncDuration:  &ns,
-				PortStates:    make(map[string]string),
-				BgpPortStates: make(map[string]models.V1SwitchBGPPortState),
-			}
-			if err != nil {
-				errStr := err.Error()
-				nr.Error = &errStr
-				c.log.Error("reconfiguration failed", "error", err)
-				c.metrics.CountError("switch-reconfiguration")
-			} else {
-				c.log.Info("reconfiguration succeeded")
-			}
-
-			var nics []*models.V1SwitchNic
-			if s != nil {
-				nics = s.Nics
-			}
-			for _, n := range nics {
-				if n == nil || n.Name == nil {
-					c.log.Error("could not check if link is up", "nic", n)
-					c.metrics.CountError("switch-reconfiguration")
-					continue
-				}
-				isup, err := isLinkUp(*n.Name)
-				if err != nil {
-					c.log.Error("could not check if link is up", "error", err, "nicname", *n.Name)
-					nr.PortStates[*n.Name] = models.V1SwitchNicActualUNKNOWN
-					c.metrics.CountError("switch-reconfiguration")
-					continue
-				}
-				if isup {
-					nr.PortStates[*n.Name] = models.V1SwitchNicActualUP
-				} else {
-					nr.PortStates[*n.Name] = models.V1SwitchNicActualDOWN
-				}
-			}
-
-			if c.bgpNeighborStateFile != "" {
-				bgpportstates, err := frr.GetBGPStates(c.bgpNeighborStateFile)
-				if err != nil {
-					c.log.Error("could not get BGP states", "error", err)
-					c.metrics.CountError("switch-reconfiguration")
-				}
-				nr.BgpPortStates = bgpportstates
-			}
-
-			params.Body = nr
-			_, err = c.driver.SwitchOperations().NotifySwitch(params, nil)
-			if err != nil {
-				c.log.Error("notification about switch reconfiguration failed", "error", err)
-				c.metrics.CountError("reconfiguration-notification")
-			}
+			c.reconfigureAndNotify(ctx, host, timeout)
 		case <-ctx.Done():
 			return
 		}
+	}
+}
+
+// reconfigureAndNotify runs a single reconfiguration cycle and reports the result to the metal-api.
+//
+// This must stay a separate function: deferring the cancel func inside the loop of the caller would
+// retain the context of every cycle until shutdown.
+func (c *Core) reconfigureAndNotify(ctx context.Context, host string, timeout time.Duration) {
+	withTimeout, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	c.log.Info("trigger reconfiguration")
+	start := time.Now()
+	s, err := c.reconfigureSwitch(withTimeout, host)
+	elapsed := time.Since(start)
+	c.log.Info("reconfiguration took", "elapsed", elapsed)
+
+	params := sw.NewNotifySwitchParams()
+	params.ID = host
+	ns := elapsed.Nanoseconds()
+	nr := &models.V1SwitchNotifyRequest{
+		SyncDuration:  &ns,
+		PortStates:    make(map[string]string),
+		BgpPortStates: make(map[string]models.V1SwitchBGPPortState),
+	}
+	if err != nil {
+		errStr := err.Error()
+		nr.Error = &errStr
+		c.log.Error("reconfiguration failed", "error", err)
+		c.metrics.CountError("switch-reconfiguration")
+	} else {
+		c.log.Info("reconfiguration succeeded")
+	}
+
+	var nics []*models.V1SwitchNic
+	if s != nil {
+		nics = s.Nics
+	}
+	for _, n := range nics {
+		if n == nil || n.Name == nil {
+			c.log.Error("could not check if link is up", "nic", n)
+			c.metrics.CountError("switch-reconfiguration")
+			continue
+		}
+		isup, err := isLinkUp(*n.Name)
+		if err != nil {
+			c.log.Error("could not check if link is up", "error", err, "nicname", *n.Name)
+			nr.PortStates[*n.Name] = models.V1SwitchNicActualUNKNOWN
+			c.metrics.CountError("switch-reconfiguration")
+			continue
+		}
+		if isup {
+			nr.PortStates[*n.Name] = models.V1SwitchNicActualUP
+		} else {
+			nr.PortStates[*n.Name] = models.V1SwitchNicActualDOWN
+		}
+	}
+
+	if c.bgpNeighborStateFile != "" {
+		bgpportstates, err := frr.GetBGPStates(c.bgpNeighborStateFile)
+		if err != nil {
+			c.log.Error("could not get BGP states", "error", err)
+			c.metrics.CountError("switch-reconfiguration")
+		}
+		nr.BgpPortStates = bgpportstates
+	}
+
+	params.Body = nr
+	_, err = c.driver.SwitchOperations().NotifySwitch(params, nil)
+	if err != nil {
+		c.log.Error("notification about switch reconfiguration failed", "error", err)
+		c.metrics.CountError("reconfiguration-notification")
 	}
 }
 
