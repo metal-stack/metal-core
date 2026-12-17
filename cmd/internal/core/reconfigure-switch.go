@@ -30,14 +30,14 @@ func (c *Core) ConstantlyReconfigureSwitch(ctx context.Context, interval, timeou
 	for {
 		select {
 		case <-ticker.C:
-			c.reconfigureAndNotify(ctx, host, timeout)
+			c.reconfigureAndHeartbeat(ctx, host, timeout)
 		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-func (c *Core) reconfigureAndNotify(ctx context.Context, host string, timeout time.Duration) {
+func (c *Core) reconfigureAndHeartbeat(ctx context.Context, host string, timeout time.Duration) {
 	withTimeout, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 

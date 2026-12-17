@@ -24,24 +24,24 @@ func TestGetLinkStates(t *testing.T) {
 
 func TestLinkStates_Get(t *testing.T) {
 	states := LinkStates{
-		"up":   toPortStatus(net.FlagUp | net.FlagRunning),
-		"down": toPortStatus(net.FlagUp),
+		"Ethernet0": toPortStatus(net.FlagUp | net.FlagRunning),
+		"Ethernet1": toPortStatus(net.FlagUp),
 	}
 
-	status, err := states.Get("up")
+	status, err := states.Get("Ethernet0")
 	require.NoError(t, err)
 	require.Equal(t, apiv2.SwitchPortStatus_SWITCH_PORT_STATUS_UP, status)
 
-	status, err = states.Get("down")
+	status, err = states.Get("Ethernet1")
 	require.NoError(t, err)
 	require.Equal(t, apiv2.SwitchPortStatus_SWITCH_PORT_STATUS_DOWN, status)
 
-	status, err = states.Get("missing")
+	status, err = states.Get("Ethernet2")
 	require.Error(t, err)
 	require.Equal(t, apiv2.SwitchPortStatus_SWITCH_PORT_STATUS_UNKNOWN, status)
 
 	// a failed snapshot results in a nil map
-	status, err = LinkStates(nil).Get("up")
+	status, err = LinkStates(nil).Get("Ethernet0")
 	require.Error(t, err)
 	require.Equal(t, apiv2.SwitchPortStatus_SWITCH_PORT_STATUS_UNKNOWN, status)
 }
