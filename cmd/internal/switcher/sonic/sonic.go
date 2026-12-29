@@ -28,6 +28,7 @@ type (
 		log                   *slog.Logger
 		redisApplier          *redis.Applier
 		interfaceNamingSchema InterfaceNamingSchema
+		previousCfg           *types.Conf
 	}
 
 	PortInfo struct {
@@ -69,12 +70,25 @@ func New(log *slog.Logger, frrTplFile string, interfaceNamingSchema InterfaceNam
 }
 
 func (s *Sonic) Apply(ctx context.Context, cfg *types.Conf) error {
+	if intermediate := cfg.EndRemovedPeerings(s.previousCfg); intermediate != nil {
+		s.log.Info("end route exchange of vrfs that are going to be removed")
+		if err := s.frrApplier.Apply(ctx, intermediate); err != nil {
+			return fmt.Errorf("unable to end peerings: %w", err)
+		}
+	}
+
 	err := s.redisApplier.Apply(ctx, cfg)
 	if err != nil {
 		return err
 	}
 
-	return s.frrApplier.Apply(ctx, cfg)
+	err = s.frrApplier.Apply(ctx, cfg)
+	if err != nil {
+		return err
+	}
+
+	s.previousCfg = cfg
+	return nil
 }
 
 func (s *Sonic) IsInitialized(ctx context.Context) (initialized bool, err error) {

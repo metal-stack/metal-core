@@ -146,3 +146,33 @@ func TestFillPeerings_AddressFamilyWithoutFilterIsNotEnabled(t *testing.T) {
 	require.Empty(t, c.Ports.Vrfs["Vrf30"].RouteExchange.Import6)
 	require.Empty(t, c.Ports.Vrfs["Vrf20"].RouteExchange.Import6)
 }
+
+func TestEndRemovedPeerings(t *testing.T) {
+	newConf := func(peerings ...Peering) *Conf {
+		c := &Conf{Ports: Ports{Vrfs: Vrfs{"Vrf30": {VNI: 30, Neighbors: []string{"Ethernet0"}, Cidrs: []string{"10.30.0.0/24"}}}}, Peerings: peerings}
+		require.NoError(t, c.FillRouteMapsAndIPPrefixLists())
+		require.NoError(t, c.FillPeerings())
+		return c
+	}
+	with := newConf(Peering{Vrf: "Vrf30", Prefixes: []string{"10.30.0.0/24"}, PeerVrf: "Vrf20", PeerPrefixes: []string{"10.20.0.0/24"}})
+	without := newConf()
+
+	require.Nil(t, without.EndRemovedPeerings(nil), "first config")
+	require.Nil(t, with.EndRemovedPeerings(without), "peering added")
+	require.Nil(t, with.EndRemovedPeerings(with), "nothing changed")
+
+	got := without.EndRemovedPeerings(with)
+	require.NotNil(t, got)
+	require.Len(t, got.Ports.Vrfs, 2)
+	require.Equal(t, uint32(20), got.Ports.Vrfs["Vrf20"].VNI)
+	require.Nil(t, got.Ports.Vrfs["Vrf20"].RouteExchange)
+	require.Nil(t, got.Ports.Vrfs["Vrf30"].RouteExchange)
+	require.Len(t, without.Ports.Vrfs, 1, "the new config must not change")
+	require.NotNil(t, with.Ports.Vrfs["Vrf20"].RouteExchange, "the previous config must not change")
+
+	// the last machine of the private network is gone, but the peered network still has machines
+	storageOnly := &Conf{Ports: Ports{Vrfs: Vrfs{"Vrf20": {VNI: 20, Neighbors: []string{"Ethernet1"}}}}}
+	got = storageOnly.EndRemovedPeerings(with)
+	require.Contains(t, got.Ports.Vrfs, "Vrf30")
+	require.Empty(t, got.Ports.Vrfs["Vrf30"].Neighbors)
+}

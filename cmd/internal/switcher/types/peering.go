@@ -3,6 +3,7 @@ package types
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -216,6 +217,35 @@ type (
 // ExportRouteMap is the name of the route map for the routes that are announced through EVPN.
 func (e *RouteExchange) ExportRouteMap() string {
 	return peeringExportRouteMap
+}
+
+// EndRemovedPeerings returns the config that has to be applied to FRR before VRFs of the previous config are removed, or nil if it is not required.
+// It still contains the removed VRFs, but they do not exchange routes anymore.
+//
+// If the import from a VRF is removed in the same reload as the VRF itself, FRR creates an empty BGP instance for the removed VRF.
+// With FRR 10.3, this instance does not import any routes when the VRF is created again.
+func (c *Conf) EndRemovedPeerings(previous *Conf) *Conf {
+	if previous == nil {
+		return nil
+	}
+
+	vrfs := maps.Clone(c.Ports.Vrfs)
+	for name, vrf := range previous.Ports.Vrfs {
+		if _, ok := vrfs[name]; ok || vrf.RouteExchange == nil {
+			continue
+		}
+		ended := *vrf
+		ended.RouteExchange = nil
+		ended.Neighbors = nil
+		vrfs[name] = &ended
+	}
+	if len(vrfs) == len(c.Ports.Vrfs) {
+		return nil
+	}
+
+	intermediate := *c
+	intermediate.Ports.Vrfs = vrfs
+	return &intermediate
 }
 
 func appendMissing(s []string, e string) []string {
