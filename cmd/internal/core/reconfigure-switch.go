@@ -256,6 +256,11 @@ func (c *Core) buildSwitcherConfig(s *apiv2.Switch) (*types.Conf, error) {
 		return nil, err
 	}
 
+	err = switcherConfig.FillPeerings()
+	if err != nil {
+		return nil, err
+	}
+
 	m, err := vlan.ReadMapping()
 	if err != nil {
 		return nil, err

@@ -132,6 +132,14 @@ router bgp {{ $ASN }} vrf {{ $vrf }}
   {{- if gt (len $t.IPPrefixLists) 0 }}
   neighbor MACHINE route-map {{ $vrf }}-in in
   {{- end }}
+  {{- with $t.RouteExchange }}
+  {{- range .Import4 }}
+  import vrf {{ . }}
+  {{- end }}
+  {{- if .Import4 }}
+  import vrf route-map {{ $vrf }}-import
+  {{- end }}
+  {{- end }}
  exit-address-family
  !
  {{- end }}
@@ -145,15 +153,23 @@ router bgp {{ $ASN }} vrf {{ $vrf }}
   {{- if gt (len $t.IPPrefixLists) 0 }}
   neighbor MACHINE route-map {{ $vrf }}-in6 in
   {{- end }}
+  {{- with $t.RouteExchange }}
+  {{- range .Import6 }}
+  import vrf {{ . }}
+  {{- end }}
+  {{- if .Import6 }}
+  import vrf route-map {{ $vrf }}-import6
+  {{- end }}
+  {{- end }}
  exit-address-family
  !
  {{- end }}
  address-family l2vpn evpn
  {{- if $t.Has4 }}
-  advertise ipv4 unicast
+  advertise ipv4 unicast{{ with $t.RouteExchange }} route-map {{ .ExportRouteMap }}{{ end }}
  {{- end }}
  {{- if $t.Has6 }}
-  advertise ipv6 unicast
+  advertise ipv6 unicast{{ with $t.RouteExchange }} route-map {{ .ExportRouteMap }}{{ end }}
  {{- end }}
  exit-address-family
 !
@@ -169,6 +185,33 @@ route-map {{ .Name }} {{ .Policy }} {{ .Order }}
                 {{- end }}
         {{- end }}
 !{{- end }}{{- end }}
+{{- range $vrf, $t := .Ports.Vrfs }}
+{{- with $t.RouteExchange }}
+# route exchange of {{ $vrf }} with peered networks
+        {{- range .IPPrefixLists }}
+{{ .AddressFamily }} prefix-list {{ .Name }} {{ .Spec }}
+        {{- end }}
+        {{- range .RouteMaps }}
+route-map {{ .Name }} {{ .Policy }} {{ .Order }}
+                {{- range .Entries }}
+ {{ . }}
+                {{- end }}
+        {{- end }}
+!
+{{- end }}
+{{- end }}
+{{- with .PeeringExport }}
+        {{- range .CommunityLists }}
+bgp community-list standard {{ .Name }} permit {{ .Community }}
+        {{- end }}
+        {{- range .RouteMaps }}
+route-map {{ .Name }} {{ .Policy }} {{ .Order }}
+                {{- range .Entries }}
+ {{ . }}
+                {{- end }}
+        {{- end }}
+!
+{{- end }}
 {{- if .SetSrcLoopback }}
 route-map RM_SET_SRC permit 10
  set src {{ .Loopback }}

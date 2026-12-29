@@ -85,6 +85,11 @@ func (c *Conf) CapitalizeVrfName() {
 	}
 
 	c.Ports.Vrfs = capitalizedVRFs
+
+	for i, p := range c.Peerings {
+		c.Peerings[i].Vrf = caser.String(p.Vrf)
+		c.Peerings[i].PeerVrf = caser.String(p.PeerVrf)
+	}
 }
 
 func (c *Conf) NewWithoutDownPorts() *Conf {
@@ -123,6 +128,8 @@ func (c *Conf) NewWithoutDownPorts() *Conf {
 			Cidrs:  vrf.Cidrs,
 			Has4:   vrf.Has4,
 			Has6:   vrf.Has6,
+
+			RouteExchange: vrf.RouteExchange,
 		}
 
 		var neighbors []string

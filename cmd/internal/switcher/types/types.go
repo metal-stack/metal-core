@@ -17,6 +17,7 @@ type (
 		AdditionalMgmtRoutes []string
 		PXEVlanID            uint16
 		SetSrcLoopback       bool
+		Peerings             []Peering
 	}
 
 	Ports struct {
@@ -39,6 +40,8 @@ type (
 		Cidrs     []string
 		Has4      bool
 		Has6      bool
+		// RouteExchange is only set if the VRF is part of a peering.
+		RouteExchange *RouteExchange
 	}
 
 	Firewall struct {
