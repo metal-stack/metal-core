@@ -7,43 +7,60 @@ import (
 	"github.com/avast/retry-go/v4"
 )
 
-func (a *Applier) EnsureNotBridged(ctx context.Context, interfaceName string) error {
-	oid, ok := a.bridgePortOidMap[interfaceName]
-	if !ok {
-		return nil
-	}
-	bridged, err := a.db.Asic.ExistBridgePort(ctx, oid)
-	if err != nil {
-		return fmt.Errorf("could not retrieve state data for interface %s: %w", interfaceName, err)
-	}
-	if !bridged {
-		return nil
-	}
-
+// ensureNotBridged removes the interface from all VLANs and waits until the bridge port is gone according to the port state.
+func (a *Applier) ensureNotBridged(ctx context.Context, interfaceName string) error {
 	vlans, err := a.db.Config.GetVlanMembership(ctx, interfaceName)
 	if err != nil {
 		return fmt.Errorf("could not retrieve vlan membership for %s from Redis: %w", interfaceName, err)
+	}
+
+	bridged, err := a.portState.IsBridged(ctx, interfaceName)
+	if err != nil {
+		return fmt.Errorf("could not retrieve state data for interface %s: %w", interfaceName, err)
+	}
+
+	if len(vlans) == 0 && !bridged {
+		return nil
+	}
+
+	if len(vlans) > 0 && !bridged {
+		// the bridge port may have been created or recreated after the port state was refreshed at the start of this apply;
+		// without its current state, we cannot wait for its release before reconfiguring the interface
+		if err := a.portState.Refresh(ctx); err != nil {
+			return err
+		}
+		bridged, err = a.portState.IsBridged(ctx, interfaceName)
+		if err != nil {
+			return fmt.Errorf("could not retrieve state data for interface %s: %w", interfaceName, err)
+		}
 	}
 
 	for _, vlan := range vlans {
 		a.log.Info("remove interface from vlan", "name", interfaceName, "vlan", vlan)
 		err := a.db.Config.DeleteVlanMember(ctx, interfaceName, vlan)
 		if err != nil {
-			return fmt.Errorf("could not remove interface %s from vlan %s", interfaceName, vlan)
+			return fmt.Errorf("could not remove interface %s from vlan %s: %w", interfaceName, vlan, err)
 		}
+	}
+
+	if !bridged {
+		a.log.Warn("bridge port not found in port state, cannot wait for release", "name", interfaceName)
+		return nil
 	}
 
 	return retry.Do(
 		func() error {
-			bridged, err := a.db.Asic.ExistBridgePort(ctx, oid)
+			bridged, err := a.portState.IsBridged(ctx, interfaceName)
 			if err != nil {
 				return err
 			}
 			if bridged {
+				a.log.Debug("interface is still bridged", "name", interfaceName)
 				return fmt.Errorf("interface %s still bridged", interfaceName)
 			}
 			return nil
 		},
+		retry.Context(ctx),
 	)
 }
 

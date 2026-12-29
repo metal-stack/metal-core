@@ -72,3 +72,31 @@ If they match the correct value for `InterfaceNamingSchema` is `default`.
 If not, check if `portdescription` matches the alias and `portidsubtype` matches the name.
 In that case you can use `swap`.
 If you need to have both of the fields to have the same value, use either `name` or `alias`.
+
+## Quirk Profiles on SONiC Switches
+
+SONiC distributions and releases differ in how some things have to be configured.
+The `QuirkProfile` option (`METAL_CORE_QUIRK_PROFILE`) selects a profile that configures metal-core to work around differences between SONiC distributions.
+metal-core logs the selected behaviors on startup and refuses to start with an unknown profile.
+
+The behaviors are implemented in [`cmd/internal/switcher/sonic/quirks/behaviors`](cmd/internal/switcher/sonic/quirks/behaviors).
+
+You can select from these profiles:
+
+| Profile | Applicable Platforms | Description |
+| --- | --- | --- |
+| `community_old` | Community SONiC (< 202411, e.g. 202211–202405) | Baseline SONiC behavior: standard EVPN VXLAN VRF entries (VRF, VLAN, SVI, tunnel map, ARP suppression), `ASIC_DB` port state checks, pre-202411 FRR settings (no `dplane_fpm_sonic`, next-hop groups enabled, unprovisioned interfaces deleted, `match evpn vni` route-maps enabled), and community LLDP `CONFIG_DB` keys (`LLDP\|GLOBAL` / `hello_time`). |
+| `community_2025` | Community SONiC (>= 202411, e.g. 2025xx) | Like `community_old`, but configures FRR for `dplane_fpm_sonic` and disables FRR next-hop groups. |
+| `community_vpp` | SONiC-VPP (e.g. 202605 with FRR 10.5+) | Like `community_2025`, and keeps unprovisioned interfaces in `frr.conf` instead of deleting them (required by newer FRR versions where `frr-reload` rejects deleting active interfaces). |
+| `edgecore2022` | Edgecore SONiC (202211-based, FRR 9.0.1) | Like `community_old`, but omits `match evpn vni` outbound route-maps to work around a bug in FRR < 9.0.4. |
+| `edgecore2021` | Edgecore SONiC (2021-based) | Like `community_old`, but uses legacy pre-2021 LLDP `CONFIG_DB` keys (`LLDP\|Global` / `hello_timer`). |
+| `broadcom_enterprise_2022` | Broadcom Enterprise SONiC (202211-based) | Same behaviors as `community_old`. Currently untested. |
+| `asternos` | Asterfusion AsterNOS (e.g. v6.1, based on Community SONiC 202511) | Uses L3-only VNI VRF entries (no VLAN, SVI, tunnel map, or ARP suppression), `STATE_DB` port state checks, `dplane_fpm_sonic`, disabled FRR next-hop groups, keeps unprovisioned interfaces in `frr.conf`, and uses AsterNOS LLDP `CONFIG_DB` keys (`LLDP\|lldp` / `tx_interval` and per-port `lldp_local_portid`). |
+
+## Port State Checks on SONiC Switches
+
+Before a port changes its role, e.g. from a machine port in a VRF to an unprovisioned port in the PXE VLAN, metal-core removes the old configuration and waits until the switch has actually torn it down.
+Where metal-core looks for that state depends on the port state behavior of the selected quirk profile.
+
+- `AsicDb`: checks the SAI bridge port and router interface objects in the `ASIC_DB`, located via the OID maps in the `COUNTERS_DB`. This waits until syncd has removed the objects from the ASIC, but relies on SONiC internals that differ between vendors and releases.
+- `StateDb`: checks `VLAN_MEMBER_TABLE` and `INTERFACE_TABLE` in the `STATE_DB`, which are maintained by vlanmgrd and intfmgrd. This only depends on the state tables SONiC uses to coordinate its own daemons, but it confirms that the change was handed to orchagent, not that it reached the ASIC.
