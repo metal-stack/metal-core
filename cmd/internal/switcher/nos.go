@@ -47,7 +47,7 @@ func NewNOS(log *slog.Logger, frrTplFile, interfacesTplFile string, interfaceNam
 		return cumulus.New(log.With("os", "cumulus"), frrTplFile, interfacesTplFile), nil
 	default:
 		log.Error("Unimplemented NOS detected")
-		return nil, fmt.Errorf("Unimplemented NOS detected")
+		return nil, fmt.Errorf("unimplemented NOS detected")
 	}
 }
 
