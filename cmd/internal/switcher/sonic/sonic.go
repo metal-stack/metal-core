@@ -3,6 +3,7 @@ package sonic
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -29,6 +30,7 @@ type (
 		redisApplier          *redis.Applier
 		interfaceNamingSchema InterfaceNamingSchema
 		previousCfg           *types.Conf
+		vrfs                  *vrfChecker
 	}
 
 	PortInfo struct {
@@ -66,6 +68,7 @@ func New(log *slog.Logger, frrTplFile string, interfaceNamingSchema InterfaceNam
 		log:                   log,
 		redisApplier:          redis.NewApplier(log, sonicDb),
 		interfaceNamingSchema: interfaceNamingSchema,
+		vrfs:                  newVrfChecker(log),
 	}, nil
 }
 
@@ -82,13 +85,23 @@ func (s *Sonic) Apply(ctx context.Context, cfg *types.Conf) error {
 		return err
 	}
 
+	kernelErr := s.vrfs.waitForKernel(ctx, cfg)
+	if kernelErr != nil {
+		s.log.Warn("reload frr although vrfs are incomplete", "error", kernelErr)
+	}
+
 	err = s.frrApplier.Apply(ctx, cfg)
 	if err != nil {
-		return err
+		return errors.Join(kernelErr, err)
 	}
 
 	s.previousCfg = cfg
-	return nil
+
+	if kernelErr != nil {
+		// FRR cannot know these VRFs completely, it is checked as soon as they exist
+		return kernelErr
+	}
+	return s.vrfs.verifyFrr(ctx, cfg)
 }
 
 func (s *Sonic) IsInitialized(ctx context.Context) (initialized bool, err error) {

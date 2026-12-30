@@ -2,6 +2,7 @@ package core
 
 import (
 	_ "embed"
+	"fmt"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
@@ -15,6 +16,7 @@ import (
 	"github.com/metal-stack/metal-core/cmd/internal/switcher/sonic/db/test"
 	"github.com/metal-stack/metal-core/cmd/internal/switcher/sonic/redis"
 	"github.com/metal-stack/metal-core/cmd/internal/switcher/templates"
+	"github.com/metal-stack/metal-core/cmd/internal/switcher/types"
 )
 
 var (
@@ -72,14 +74,46 @@ func TestSonicPeering(t *testing.T) {
 	applier := redis.NewTestApplier(testcoreLog, database)
 	require.NoError(t, applier.Apply(t.Context(), cfg))
 	require.ElementsMatch(t, []string{"VRF|Vrf20", "VRF|Vrf30", "VRF|Vrf31", "VRF|Vrf104009"}, vrfKeys(t, vc))
+	requireVxlanMappings(t, vc, cfg)
 
 	// without the peerings, the VRFs without machines are removed again
 	withoutPeerings := &apiv2.Switch{Id: leafPeering.Id, Nics: leafPeering.Nics}
+	previousVrfs := cfg.Ports.Vrfs
 	cfg, err = core.buildSwitcherConfig(withoutPeerings)
 	require.NoError(t, err)
+	for name, vrf := range cfg.Ports.Vrfs {
+		// on a switch, the VLANs of existing VRFs are read from the kernel
+		vrf.VLANID = previousVrfs[name].VLANID
+	}
 	require.NotContains(t, renderTemplate(t, templates.SonicFrrTemplate(""), cfg), "PEERING")
 	require.NoError(t, applier.Apply(t.Context(), cfg))
 	require.ElementsMatch(t, []string{"VRF|Vrf30", "VRF|Vrf31"}, vrfKeys(t, vc))
+	requireVxlanMappings(t, vc, cfg)
+}
+
+// requireVxlanMappings checks that there is a VLAN, a VLAN interface and a VXLAN mapping for every VRF of the config, and no others.
+func requireVxlanMappings(t *testing.T, vc valkey.Client, cfg *types.Conf) {
+	t.Helper()
+
+	want := map[string]map[string]string{}
+	for name, vrf := range cfg.Ports.Vrfs {
+		vlan := fmt.Sprintf("Vlan%d", vrf.VLANID)
+		want["VLAN|"+vlan] = map[string]string{"vlanid": fmt.Sprint(vrf.VLANID)}
+		want["VLAN_INTERFACE|"+vlan] = map[string]string{"vrf_name": name}
+		want["SUPPRESS_VLAN_NEIGH|"+vlan] = map[string]string{"suppress": "on"}
+		want[fmt.Sprintf("VXLAN_TUNNEL_MAP|vtep|map_%d_%s", vrf.VNI, vlan)] = map[string]string{"vlan": vlan, "vni": fmt.Sprint(vrf.VNI)}
+	}
+
+	actual := map[string]map[string]string{}
+	for _, pattern := range []string{"VLAN|*", "VLAN_INTERFACE|*", "SUPPRESS_VLAN_NEIGH|*", "VXLAN_TUNNEL_MAP|*"} {
+		keys, err := vc.Do(t.Context(), vc.B().Keys().Pattern(pattern).Build()).AsStrSlice()
+		require.NoError(t, err)
+		for _, key := range keys {
+			actual[key], err = vc.Do(t.Context(), vc.B().Hgetall().Key(key).Build()).AsStrMap()
+			require.NoError(t, err)
+		}
+	}
+	require.Equal(t, want, actual)
 }
 
 func vrfKeys(t *testing.T, vc valkey.Client) []string {
