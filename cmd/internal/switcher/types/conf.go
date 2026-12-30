@@ -2,7 +2,9 @@ package types
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
 
 	"github.com/metal-stack/metal-core/cmd/internal/vlan"
 	"go4.org/netipx"
@@ -14,8 +16,10 @@ import (
 // if they are present in the given VLAN-Mapping
 // otherwise: new available VLAN IDs will be used
 func (c *Conf) FillVLANIDs(m vlan.Mapping) error {
+	// The order has to be the same every time, otherwise VRFs that are not in the kernel yet get the VLAN of each other with the next reconfiguration.
 outer_loop:
-	for _, t := range c.Ports.Vrfs {
+	for _, name := range slices.Sorted(maps.Keys(c.Ports.Vrfs)) {
+		t := c.Ports.Vrfs[name]
 		for vl, vni := range m {
 			if vni == t.VNI {
 				t.VLANID = vl
