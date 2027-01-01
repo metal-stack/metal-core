@@ -101,7 +101,10 @@ func (c *Cumulus) GetSwitchPorts(_ context.Context) ([]*net.Interface, error) {
 }
 
 func (c *Cumulus) SanitizeConfig(cfg *types.Conf) {
-	// nothing required here
+	if len(cfg.Peerings) > 0 {
+		c.log.Warn("network peerings are not supported on cumulus, the traffic passes the firewall", "peerings", cfg.Peerings)
+		cfg.Peerings = nil
+	}
 }
 
 func (c *Cumulus) GetOS() (*apiv2.SwitchOS, error) {

@@ -152,6 +152,18 @@ func (c *Core) buildSwitcherConfig(s *apiv2.Switch) (*types.Conf, error) {
 		SetSrcLoopback:       c.setSrcLoopback,
 	}
 
+	for _, p := range s.VrfPeerings {
+		if p == nil {
+			continue
+		}
+		switcherConfig.Peerings = append(switcherConfig.Peerings, types.Peering{
+			Vrf:          p.Vrf,
+			Prefixes:     p.Prefixes,
+			PeerVrf:      p.PeerVrf,
+			PeerPrefixes: p.PeerPrefixes,
+		})
+	}
+
 	p := types.Ports{
 		Underlay:      c.spineUplinks,
 		BladePorts:    c.additionalBridgePorts,
@@ -252,6 +264,11 @@ func (c *Core) buildSwitcherConfig(s *apiv2.Switch) (*types.Conf, error) {
 	c.nos.SanitizeConfig(switcherConfig)
 
 	err = switcherConfig.FillRouteMapsAndIPPrefixLists()
+	if err != nil {
+		return nil, err
+	}
+
+	err = switcherConfig.FillPeerings()
 	if err != nil {
 		return nil, err
 	}
