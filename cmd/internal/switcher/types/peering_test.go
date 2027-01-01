@@ -21,10 +21,11 @@ func TestFillPeerings(t *testing.T) {
 				"match source-vrf Vrf20",
 				"match ip address prefix-list Vrf30-import-10-prefixes",
 				"set local-preference 200",
-				"set community 64999:1 additive",
+				"set comm-list PEERING-LOCAL delete",
 			}}},
 		},
-		Import4: []string{storage},
+		Import4:        []string{storage},
+		ExportRouteMap: "PEERING-EXPORT-PRIVATE",
 	}
 	storageExchange := &RouteExchange{
 		Filter: Filter{
@@ -35,7 +36,8 @@ func TestFillPeerings(t *testing.T) {
 				"match community PEERING-LOCAL",
 			}}},
 		},
-		Import4: []string{private},
+		Import4:        []string{private},
+		ExportRouteMap: "PEERING-EXPORT-PEER",
 	}
 
 	tests := []struct {
@@ -113,6 +115,47 @@ func TestFillPeerings(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFillPeerings_Mutual(t *testing.T) {
+	c := &Conf{
+		Ports: Ports{Vrfs: Vrfs{
+			"Vrf30": {VNI: 30, Neighbors: []string{"Ethernet0"}, Cidrs: []string{"10.30.0.0/24"}},
+			"Vrf31": {VNI: 31, Neighbors: []string{"Ethernet1"}, Cidrs: []string{"10.31.0.0/24"}},
+		}},
+		Peerings: []Peering{
+			{Vrf: "Vrf30", Prefixes: []string{"10.30.0.0/24"}, PeerVrf: "Vrf31", PeerPrefixes: []string{"10.31.0.0/24"}},
+			{Vrf: "Vrf31", Prefixes: []string{"10.31.0.0/24"}, PeerVrf: "Vrf30", PeerPrefixes: []string{"10.30.0.0/24"}},
+		},
+	}
+	require.NoError(t, c.FillRouteMapsAndIPPrefixLists())
+	require.NoError(t, c.FillPeerings())
+
+	for name, vrf := range c.Ports.Vrfs {
+		require.Equal(t, "PEERING-EXPORT-PRIVATE", vrf.RouteExchange.ExportRouteMap, name)
+		require.Contains(t, vrf.RouteMaps[0].Entries, "set community 64999:2 additive", name)
+
+		maps := vrf.RouteExchange.RouteMaps
+		require.Len(t, maps, 2, name)
+		// machines at this switch are announced to the other leaves of this network, so they have to keep the community
+		require.Contains(t, maps[0].Entries, "match community PEERING-LOCAL", name)
+		require.NotContains(t, maps[0].Entries, "set comm-list PEERING-LOCAL delete", name)
+		require.Contains(t, maps[1].Entries, "set comm-list PEERING-LOCAL delete", name)
+	}
+}
+
+func TestPeeringExport(t *testing.T) {
+	c := &Conf{Ports: Ports{Vrfs: Vrfs{"Vrf30": {}}}}
+	require.Nil(t, c.PeeringExport())
+
+	c.Ports.Vrfs["Vrf30"].RouteExchange = &RouteExchange{}
+	require.Equal(t, &PeeringExport{
+		CommunityLists: []CommunityList{{Name: "PEERING-LOCAL", Community: "64999:2"}},
+		RouteMaps: []RouteMap{
+			{Name: "PEERING-EXPORT-PEER", Policy: "permit", Order: 10, Entries: []string{"set comm-list PEERING-LOCAL delete"}},
+			{Name: "PEERING-EXPORT-PRIVATE", Policy: "permit", Order: 10, Entries: []string{"match community PEERING-LOCAL", "set comm-list PEERING-LOCAL delete"}},
+		},
+	}, c.PeeringExport())
 }
 
 func TestFillPeerings_DefaultRouteIsExact(t *testing.T) {

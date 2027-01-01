@@ -11,18 +11,23 @@ import (
 )
 
 const (
-	// communityImported marks routes a private network imported from a peered network.
-	// They are not announced again in the VRF of the private network, otherwise its leaves would attract the traffic of each other.
-	communityImported = "64999:1"
-	// communityLocal marks routes learned from the machines connected to this switch.
+	// communityLocal marks routes learned from the machines of a private network connected to this switch.
+	// Only these routes are announced in the VRF of the private network and imported by peered networks.
 	// It is only valid on this switch and removed when a route is announced through EVPN.
+	//
+	// The AS path cannot be used instead, because the routes of a firewall connected to this switch look the same as the ones of a machine.
 	communityLocal = "64999:2"
 	// peeringLocalPreference makes the direct path win over the path through a firewall.
 	peeringLocalPreference = 200
 
-	communityListImported = "PEERING-IMPORTED"
-	communityListLocal    = "PEERING-LOCAL"
-	peeringExportRouteMap = "PEERING-EXPORT"
+	removeLocalCommunity = "set comm-list " + communityListLocal + " delete"
+
+	communityListLocal = "PEERING-LOCAL"
+	// exportRouteMapPrivate is used for the VRFs of private networks. Routes imported from peered networks must not be announced again,
+	// otherwise the leaves of the private network would attract the traffic of each other.
+	exportRouteMapPrivate = "PEERING-EXPORT-PRIVATE"
+	// exportRouteMapPeer is used for the VRFs of peered networks, which announce all of their routes.
+	exportRouteMapPeer = "PEERING-EXPORT-PEER"
 )
 
 type (
@@ -44,6 +49,8 @@ type (
 		// Import4 and Import6 are the VRFs to import routes of the address family from.
 		Import4 []string
 		Import6 []string
+		// ExportRouteMap is the name of the route map for the routes that are announced through EVPN.
+		ExportRouteMap string
 	}
 
 	peeringImport struct {
@@ -124,7 +131,7 @@ func addImport(imports []*peeringImport, i *peeringImport) []*peeringImport {
 }
 
 func (v *Vrf) fillRouteExchange(name string, imports []*peeringImport) {
-	exchange := &RouteExchange{}
+	exchange := &RouteExchange{ExportRouteMap: exportRouteMapPeer}
 
 	for idx, i := range imports {
 		byAf := cidrsByAddressfamily(i.prefixes)
@@ -139,6 +146,7 @@ func (v *Vrf) fillRouteExchange(name string, imports []*peeringImport) {
 		}
 		if !i.onlyLocal {
 			v.markLocalRoutes()
+			exchange.ExportRouteMap = exportRouteMapPrivate
 		}
 	}
 
@@ -156,7 +164,8 @@ func (e *RouteExchange) addImport(routeMap, af string, order int, i *peeringImpo
 	} else {
 		entries = append(entries,
 			fmt.Sprintf("set local-preference %d", peeringLocalPreference),
-			fmt.Sprintf("set community %s additive", communityImported),
+			// the peered network can be a private network with its own peerings
+			removeLocalCommunity,
 		)
 	}
 	e.RouteMaps = append(e.RouteMaps, RouteMap{Name: routeMap, Entries: entries, Policy: "permit", Order: order})
@@ -188,12 +197,11 @@ func (c *Conf) PeeringExport() *PeeringExport {
 		if v.RouteExchange != nil {
 			return &PeeringExport{
 				CommunityLists: []CommunityList{
-					{Name: communityListImported, Community: communityImported},
 					{Name: communityListLocal, Community: communityLocal},
 				},
 				RouteMaps: []RouteMap{
-					{Name: peeringExportRouteMap, Policy: "deny", Order: 10, Entries: []string{"match community " + communityListImported}},
-					{Name: peeringExportRouteMap, Policy: "permit", Order: 20, Entries: []string{fmt.Sprintf("set comm-list %s delete", communityListLocal)}},
+					{Name: exportRouteMapPeer, Policy: "permit", Order: 10, Entries: []string{removeLocalCommunity}},
+					{Name: exportRouteMapPrivate, Policy: "permit", Order: 10, Entries: []string{"match community " + communityListLocal, removeLocalCommunity}},
 				},
 			}
 		}
@@ -213,11 +221,6 @@ type (
 		Community string
 	}
 )
-
-// ExportRouteMap is the name of the route map for the routes that are announced through EVPN.
-func (e *RouteExchange) ExportRouteMap() string {
-	return peeringExportRouteMap
-}
 
 // EndRemovedPeerings returns the config that has to be applied to FRR before VRFs of the previous config are removed, or nil if it is not required.
 // It still contains the removed VRFs, but they do not exchange routes anymore.
