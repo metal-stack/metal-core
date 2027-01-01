@@ -73,14 +73,20 @@ func New(log *slog.Logger, frrTplFile string, interfaceNamingSchema InterfaceNam
 }
 
 func (s *Sonic) Apply(ctx context.Context, cfg *types.Conf) error {
-	if intermediate := cfg.EndRemovedPeerings(s.previousCfg); intermediate != nil {
+	previousCfg, err := s.getPreviousCfg(ctx)
+	if err != nil {
+		return err
+	}
+
+	if intermediate := cfg.EndRemovedPeerings(previousCfg); intermediate != nil {
 		s.log.Info("end route exchange of vrfs that are going to be removed")
 		if err := s.frrApplier.Apply(ctx, intermediate); err != nil {
-			return fmt.Errorf("unable to end peerings: %w", err)
+			// must not block the removal of the vrfs, the final config is applied in any case
+			s.log.Warn("unable to end route exchange before removing vrfs", "error", err)
 		}
 	}
 
-	err := s.redisApplier.Apply(ctx, cfg)
+	err = s.redisApplier.Apply(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -102,6 +108,20 @@ func (s *Sonic) Apply(ctx context.Context, cfg *types.Conf) error {
 		return kernelErr
 	}
 	return s.vrfs.verifyFrr(ctx, cfg)
+}
+
+// getPreviousCfg returns the last applied config. After a restart of metal-core, it only consists of the VRFs in the CONFIG_DB,
+// because these are the ones that are removed if they are not part of the new config.
+func (s *Sonic) getPreviousCfg(ctx context.Context) (*types.Conf, error) {
+	if s.previousCfg != nil {
+		return s.previousCfg, nil
+	}
+
+	vrfs, err := s.db.Config.GetVrfs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("could not retrieve existing vrfs: %w", err)
+	}
+	return types.PreviousConfFromVrfs(vrfs), nil
 }
 
 func (s *Sonic) IsInitialized(ctx context.Context) (initialized bool, err error) {

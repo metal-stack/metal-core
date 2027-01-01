@@ -251,6 +251,21 @@ func (c *Conf) EndRemovedPeerings(previous *Conf) *Conf {
 	return &intermediate
 }
 
+// PreviousConfFromVrfs returns a config for EndRemovedPeerings if only the names of the existing VRFs are known.
+// As it is unknown which of them exchange routes, this is assumed for all of them. At worst, FRR is reloaded once more than required.
+func PreviousConfFromVrfs(names []string) *Conf {
+	c := &Conf{Ports: Ports{Vrfs: Vrfs{}}}
+	for _, name := range names {
+		vni, err := vniFromVrfName(name)
+		if err != nil {
+			// not created by metal-core
+			continue
+		}
+		c.Ports.Vrfs[name] = &Vrf{VNI: vni, Has4: true, Has6: true, RouteExchange: &RouteExchange{}}
+	}
+	return c
+}
+
 func appendMissing(s []string, e string) []string {
 	if slices.Contains(s, e) {
 		return s

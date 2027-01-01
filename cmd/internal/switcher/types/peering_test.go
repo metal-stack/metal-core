@@ -190,6 +190,16 @@ func TestFillPeerings_AddressFamilyWithoutFilterIsNotEnabled(t *testing.T) {
 	require.Empty(t, c.Ports.Vrfs["Vrf20"].RouteExchange.Import6)
 }
 
+func TestPreviousConfFromVrfs(t *testing.T) {
+	cfg := &Conf{Ports: Ports{Vrfs: Vrfs{"Vrf30": {VNI: 30}}}}
+
+	require.Nil(t, cfg.EndRemovedPeerings(PreviousConfFromVrfs(nil)))
+	require.Nil(t, cfg.EndRemovedPeerings(PreviousConfFromVrfs([]string{"default", "Vrf30"})), "no vrf is removed")
+
+	got := cfg.EndRemovedPeerings(PreviousConfFromVrfs([]string{"Vrf20", "Vrf30"}))
+	require.Equal(t, Vrfs{"Vrf20": {VNI: 20, Has4: true, Has6: true}, "Vrf30": {VNI: 30}}, got.Ports.Vrfs)
+}
+
 func TestEndRemovedPeerings(t *testing.T) {
 	newConf := func(peerings ...Peering) *Conf {
 		c := &Conf{Ports: Ports{Vrfs: Vrfs{"Vrf30": {VNI: 30, Neighbors: []string{"Ethernet0"}, Cidrs: []string{"10.30.0.0/24"}}}}, Peerings: peerings}

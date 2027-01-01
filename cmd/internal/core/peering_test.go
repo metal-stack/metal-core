@@ -76,6 +76,10 @@ func TestSonicPeering(t *testing.T) {
 	require.ElementsMatch(t, []string{"VRF|Vrf20", "VRF|Vrf30", "VRF|Vrf31", "VRF|Vrf104009"}, vrfKeys(t, vc))
 	requireVxlanMappings(t, vc, cfg)
 
+	previousCfg := cfg
+	existingVrfs, err := database.Config.GetVrfs(t.Context())
+	require.NoError(t, err)
+
 	// without the peerings, the VRFs without machines are removed again
 	withoutPeerings := &apiv2.Switch{Id: leafPeering.Id, Nics: leafPeering.Nics}
 	previousVrfs := cfg.Ports.Vrfs
@@ -86,6 +90,13 @@ func TestSonicPeering(t *testing.T) {
 		vrf.VLANID = previousVrfs[name].VLANID
 	}
 	require.NotContains(t, renderTemplate(t, templates.SonicFrrTemplate(""), cfg), "PEERING")
+
+	// the peerings are ended the same way if the previous config is unknown after a restart of metal-core
+	require.Equal(t,
+		renderTemplate(t, templates.SonicFrrTemplate(""), cfg.EndRemovedPeerings(previousCfg)),
+		renderTemplate(t, templates.SonicFrrTemplate(""), cfg.EndRemovedPeerings(types.PreviousConfFromVrfs(existingVrfs))),
+	)
+
 	require.NoError(t, applier.Apply(t.Context(), cfg))
 	require.ElementsMatch(t, []string{"VRF|Vrf30", "VRF|Vrf31"}, vrfKeys(t, vc))
 	requireVxlanMappings(t, vc, cfg)
